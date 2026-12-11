@@ -1,75 +1,53 @@
-# React + TypeScript + Vite
+# Home Energy Assistant — Web Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite + Tailwind CSS v4 front end for the Home Energy Assistant. You enter six room and outdoor sensor readings, and the app estimates current appliance load, projects daily and monthly energy, and points out the best window to run heavy appliances.
 
-Currently, two official plugins are available:
+- **Live demo:** https://energy-consumption-prediction-clien.vercel.app
+- **Backend (FastAPI + model):** https://github.com/5haled-Wael/home-energy-backend
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## What it does
 
-## React Compiler
+The input is kitchen temperature and humidity (T1, RH_1), living room temperature and humidity (T2, RH_2), outdoor temperature and humidity (T_out, RH_out), plus the hour and weekday. The API returns:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Current estimated load in watts, a load band (Baseline / Moderate / Spike) and where that load sits in the day
+- Projected daily and monthly kWh, cost and CO2, using the optional tariff and grid-factor inputs
+- A 24-hour outlook with the best and peak 3-hour windows and the saving from shifting a heavy cycle
+- Shapley driver attribution: which conditions push the estimate up or down, in watts
+- An optional meter check that compares a real meter reading with the expected range
 
-## Expanding the ESLint configuration
+Pages: **Dashboard** (current load, outlook chart, drivers), **Predict** (what-if simulator with the sensor sliders and result card), **Model Performance** (how the deployed pipeline is built).
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Dataset
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+Built on the [UCI Appliances Energy Prediction dataset](https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction): 10-minute readings from a low-energy house, covering indoor temperature and humidity in several rooms, outdoor weather, and appliance energy use in Wh. The model deliberately uses only the six sensors this UI can collect, so every prediction comes from values a user can actually enter.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## Model and pipeline
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- RandomForest regressor, 150 trees, max depth 8, fitted on `log1p` of the 10-minute appliance energy target.
+- Predictions are mapped back with Duan smearing (factor ≈ 1.30), so the number shown is an expected value rather than a median.
+- 12 engineered features: six temperature and humidity differences, kitchen humidity, sin/cos encodings of hour and weekday, and a weekend flag.
+- Driver attribution is an exact 4-group Shapley calculation in watts against a median-condition baseline home.
+- The trained bundle and the feature-engineering module live in the backend repo; this client only talks to the API.
 
+## Run locally
+
+```bash
+npm install
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Copy the example env file and point it at the backend:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cp .env.example .env
 ```
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_URL` | Base URL of the FastAPI backend. Falls back to `https://5alid.pythonanywhere.com` when unset. |
+
+Other scripts: `npm run build` (type-check plus production build), `npm run preview`, `npm run lint`.
+
+## A note on the outlook
+
+The 24-hour outlook holds the sensor readings constant and varies only the hour and weekday. Daily and monthly figures are therefore a projection under current conditions, not a weather or occupancy forecast.
